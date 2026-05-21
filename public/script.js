@@ -162,6 +162,7 @@ const scrollToBottom = () => {
 
 // Mute our audio
 const muteUnmute = () => {
+  if (!myVideoStream || myVideoStream.getAudioTracks().length === 0) return;
   const enabled = myVideoStream.getAudioTracks()[0].enabled;
   if (enabled) {
     myVideoStream.getAudioTracks()[0].enabled = false;
@@ -174,6 +175,7 @@ const muteUnmute = () => {
 
 // Stop our video
 const playStop = () => {
+  if (!myVideoStream || myVideoStream.getVideoTracks().length === 0) return;
   let enabled = myVideoStream.getVideoTracks()[0].enabled;
   if (enabled) {
     myVideoStream.getVideoTracks()[0].enabled = false;
@@ -251,14 +253,16 @@ const shareScreen = async () => {
 }
 
 const stopScreenShare = () => {
-  const videoTrack = myVideoStream.getVideoTracks()[0];
-  for (let peerId in peers) {
-    let sender = peers[peerId].peerConnection.getSenders().find(function(s) {
-      return s.track.kind === videoTrack.kind;
-    });
-    if (sender) {
-      sender.replaceTrack(videoTrack);
-    }
+  if(myVideoStream && myVideoStream.getVideoTracks().length > 0) {
+      const videoTrack = myVideoStream.getVideoTracks()[0];
+      for (let peerId in peers) {
+        let sender = peers[peerId].peerConnection.getSenders().find(function(s) {
+          return s.track.kind === videoTrack.kind;
+        });
+        if (sender) {
+          sender.replaceTrack(videoTrack);
+        }
+      }
   }
   if(screenStream) {
     screenStream.getTracks().forEach(track => track.stop());
