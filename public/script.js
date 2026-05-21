@@ -1,0 +1,210 @@
+const socket = io('/');
+const videoGrid = document.getElementById('video-grid');
+
+// Peer connection for WebRTC
+const myPeer = new Peer(undefined, {
+  path: '/peerjs',
+  host: window.location.hostname,
+  port: window.location.port || (window.location.protocol === 'https:' ? 443 : 80)
+});
+
+let myVideoStream;
+const myVideo = document.createElement('video');
+myVideo.muted = true; // Mute our own video for ourselves to avoid echo
+
+const peers = {};
+
+const constraints = {
+    audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true
+    },
+    video: {
+        width: { min: 640, ideal: 1920, max: 1920 },
+        height: { min: 480, ideal: 1080, max: 1080 },
+        frameRate: { ideal: 60, min: 30 }
+    }
+};
+
+navigator.mediaDevices.getUserMedia(constraints).then(stream => {
+  myVideoStream = stream;
+  addVideoStream(myVideo, stream);
+
+  // When another peer calls us, answer it and stream our video to them
+  myPeer.on('call', call => {
+    call.answer(stream);
+    const video = document.createElement('video');
+    call.on('stream', userVideoStream => {
+      addVideoStream(video, userVideoStream);
+    });
+    
+    // Store peer so we can manage tracks
+    peers[call.peer] = call;
+  });
+
+  socket.on('user-connected', userId => {
+    // connect to new user with slight delay so they are ready
+    setTimeout(() => {
+        connectToNewUser(userId, stream);
+    }, 1000);
+  });
+  
+  // chat input
+  let text = document.getElementById('chat_message');
+  document.querySelector('html').addEventListener('keydown', function (e) {
+    if (e.which == 13 && text.value.length !== 0) {
+      socket.emit('message', text.value);
+      text.value = '';
+    }
+  });
+
+  socket.on("createMessage", message => {
+    let ul = document.querySelector('.messages');
+    let li = document.createElement('li');
+    li.innerHTML = `<b>User</b><br/>${message}`;
+    ul.append(li);
+    scrollToBottom()
+  })
+}).catch(err => {
+    console.error('Failed to get local stream', err);
+});
+
+socket.on('user-disconnected', userId => {
+  if (peers[userId]) peers[userId].close();
+});
+
+myPeer.on('open', id => {
+  socket.emit('join-room', ROOM_ID, id);
+});
+
+function connectToNewUser(userId, stream) {
+  const call = myPeer.call(userId, stream);
+  const video = document.createElement('video');
+  call.on('stream', userVideoStream => {
+    addVideoStream(video, userVideoStream);
+  });
+  call.on('close', () => {
+    video.remove();
+  });
+
+  peers[userId] = call;
+}
+
+function addVideoStream(video, stream) {
+  video.srcObject = stream;
+  video.addEventListener('loadedmetadata', () => {
+    video.play();
+  });
+  videoGrid.append(video);
+}
+
+const scrollToBottom = () => {
+  var d = document.querySelector('.main__chat_window');
+  d.scrollTop = d.scrollHeight;
+}
+
+// Mute our audio
+const muteUnmute = () => {
+  const enabled = myVideoStream.getAudioTracks()[0].enabled;
+  if (enabled) {
+    myVideoStream.getAudioTracks()[0].enabled = false;
+    setUnmuteButton();
+  } else {
+    setMuteButton();
+    myVideoStream.getAudioTracks()[0].enabled = true;
+  }
+}
+
+// Stop our video
+const playStop = () => {
+  let enabled = myVideoStream.getVideoTracks()[0].enabled;
+  if (enabled) {
+    myVideoStream.getVideoTracks()[0].enabled = false;
+    setPlayVideo();
+  } else {
+    setStopVideo();
+    myVideoStream.getVideoTracks()[0].enabled = true;
+  }
+}
+
+const setMuteButton = () => {
+  const html = `
+    <i class="fas fa-microphone"></i>
+    <span>Mute</span>
+  `;
+  document.querySelector('.main__mute_button').innerHTML = html;
+}
+
+const setUnmuteButton = () => {
+  const html = `
+    <i class="unmute fas fa-microphone-slash"></i>
+    <span>Unmute</span>
+  `;
+  document.querySelector('.main__mute_button').innerHTML = html;
+}
+
+const setStopVideo = () => {
+  const html = `
+    <i class="fas fa-video"></i>
+    <span>Stop Video</span>
+  `;
+  document.querySelector('.main__video_button').innerHTML = html;
+}
+
+const setPlayVideo = () => {
+  const html = `
+  <i class="stop fas fa-video-slash"></i>
+    <span>Play Video</span>
+  `;
+  document.querySelector('.main__video_button').innerHTML = html;
+}
+
+let screenStream;
+
+const shareScreen = async () => {
+  try {
+    if (!screenStream) {
+      screenStream = await navigator.mediaDevices.getDisplayMedia({ cursor: true });
+      const videoTrack = screenStream.getVideoTracks()[0];
+      
+      for (let peerId in peers) {
+        let sender = peers[peerId].peerConnection.getSenders().find(function(s) {
+          return s.track.kind === videoTrack.kind;
+        });
+        if (sender) {
+          sender.replaceTrack(videoTrack);
+        }
+      }
+
+      videoTrack.onended = () => {
+        stopScreenShare();
+      };
+    } else {
+      stopScreenShare();
+    }
+  } catch (err) {
+    console.error("Error sharing screen: ", err);
+  }
+}
+
+const stopScreenShare = () => {
+  const videoTrack = myVideoStream.getVideoTracks()[0];
+  for (let peerId in peers) {
+    let sender = peers[peerId].peerConnection.getSenders().find(function(s) {
+      return s.track.kind === videoTrack.kind;
+    });
+    if (sender) {
+      sender.replaceTrack(videoTrack);
+    }
+  }
+  if(screenStream) {
+    screenStream.getTracks().forEach(track => track.stop());
+    screenStream = null;
+  }
+}
+
+// Leave Meeting
+document.querySelector('.leave_meeting').addEventListener('click', () => {
+    window.location.href = '/'; // redirect to home, which will redirect to new meeting
+});
