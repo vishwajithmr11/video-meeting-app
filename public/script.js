@@ -21,13 +21,43 @@ const constraints = {
         autoGainControl: true
     },
     video: {
-        width: { min: 640, ideal: 1920, max: 1920 },
-        height: { min: 480, ideal: 1080, max: 1080 },
-        frameRate: { ideal: 60, min: 30 }
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+        frameRate: { ideal: 60 }
     }
 };
 
-navigator.mediaDevices.getUserMedia(constraints).then(stream => {
+const startStream = async () => {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+    return stream;
+  } catch (err) {
+    console.warn("High quality camera request failed, falling back to basic audio/video", err);
+    try {
+        // Fallback: just get any audio/video available
+        const fallbackStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+        return fallbackStream;
+    } catch(err2) {
+        console.warn("Camera failed entirely, falling back to audio only", err2);
+        try {
+            // Fallback: just audio
+            const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            // create empty video track so logic doesn't break
+            const canvas = document.createElement('canvas');
+            canvas.width = 640; canvas.height = 480;
+            const emptyVideoTrack = canvas.captureStream().getVideoTracks()[0];
+            audioStream.addTrack(emptyVideoTrack);
+            return audioStream;
+        } catch(err3) {
+            console.error("Failed to get any media devices", err3);
+            return null;
+        }
+    }
+  }
+}
+
+startStream().then(stream => {
+  if (!stream) return;
   myVideoStream = stream;
   addVideoStream(myVideo, stream, "You");
 
@@ -132,6 +162,7 @@ const scrollToBottom = () => {
 
 // Mute our audio
 const muteUnmute = () => {
+  if (!myVideoStream || myVideoStream.getAudioTracks().length === 0) return;
   const enabled = myVideoStream.getAudioTracks()[0].enabled;
   if (enabled) {
     myVideoStream.getAudioTracks()[0].enabled = false;
@@ -144,6 +175,7 @@ const muteUnmute = () => {
 
 // Stop our video
 const playStop = () => {
+  if (!myVideoStream || myVideoStream.getVideoTracks().length === 0) return;
   let enabled = myVideoStream.getVideoTracks()[0].enabled;
   if (enabled) {
     myVideoStream.getVideoTracks()[0].enabled = false;
@@ -221,14 +253,16 @@ const shareScreen = async () => {
 }
 
 const stopScreenShare = () => {
-  const videoTrack = myVideoStream.getVideoTracks()[0];
-  for (let peerId in peers) {
-    let sender = peers[peerId].peerConnection.getSenders().find(function(s) {
-      return s.track.kind === videoTrack.kind;
-    });
-    if (sender) {
-      sender.replaceTrack(videoTrack);
-    }
+  if(myVideoStream && myVideoStream.getVideoTracks().length > 0) {
+      const videoTrack = myVideoStream.getVideoTracks()[0];
+      for (let peerId in peers) {
+        let sender = peers[peerId].peerConnection.getSenders().find(function(s) {
+          return s.track.kind === videoTrack.kind;
+        });
+        if (sender) {
+          sender.replaceTrack(videoTrack);
+        }
+      }
   }
   if(screenStream) {
     screenStream.getTracks().forEach(track => track.stop());
