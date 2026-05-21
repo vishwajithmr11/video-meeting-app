@@ -21,13 +21,43 @@ const constraints = {
         autoGainControl: true
     },
     video: {
-        width: { min: 640, ideal: 1920, max: 1920 },
-        height: { min: 480, ideal: 1080, max: 1080 },
-        frameRate: { ideal: 60, min: 30 }
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+        frameRate: { ideal: 60 }
     }
 };
 
-navigator.mediaDevices.getUserMedia(constraints).then(stream => {
+const startStream = async () => {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+    return stream;
+  } catch (err) {
+    console.warn("High quality camera request failed, falling back to basic audio/video", err);
+    try {
+        // Fallback: just get any audio/video available
+        const fallbackStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+        return fallbackStream;
+    } catch(err2) {
+        console.warn("Camera failed entirely, falling back to audio only", err2);
+        try {
+            // Fallback: just audio
+            const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            // create empty video track so logic doesn't break
+            const canvas = document.createElement('canvas');
+            canvas.width = 640; canvas.height = 480;
+            const emptyVideoTrack = canvas.captureStream().getVideoTracks()[0];
+            audioStream.addTrack(emptyVideoTrack);
+            return audioStream;
+        } catch(err3) {
+            console.error("Failed to get any media devices", err3);
+            return null;
+        }
+    }
+  }
+}
+
+startStream().then(stream => {
+  if (!stream) return;
   myVideoStream = stream;
   addVideoStream(myVideo, stream, "You");
 
