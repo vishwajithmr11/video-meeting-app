@@ -241,3 +241,71 @@ const stopScreenShare = () => {
 document.querySelector('.leave_meeting').addEventListener('click', () => {
     window.location.href = '/'; // redirect to home, which will redirect to new meeting
 });
+
+// Recording Implementation
+let mediaRecorder;
+let recordedChunks = [];
+let isRecording = false;
+
+const toggleRecording = async () => {
+  const badge = document.getElementById('rec_badge');
+  const btn = document.querySelector('.main__record_button span');
+  
+  if (!isRecording) {
+    try {
+      // Capture the screen/tab audio and video for the recording
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: true
+      });
+      
+      const options = { mimeType: 'video/webm; codecs=vp9' };
+      mediaRecorder = new MediaRecorder(stream, options);
+      
+      mediaRecorder.ondataavailable = function(event) {
+        if (event.data.size > 0) {
+          recordedChunks.push(event.data);
+        }
+      };
+      
+      mediaRecorder.onstop = function() {
+        const blob = new Blob(recordedChunks, {
+          type: 'video/webm'
+        });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        document.body.appendChild(a);
+        a.style = 'display: none';
+        a.href = url;
+        a.download = 'meeting_recording.webm';
+        a.click();
+        window.URL.revokeObjectURL(url);
+        
+        // Reset state
+        recordedChunks = [];
+        isRecording = false;
+        badge.classList.add('hidden');
+        btn.classList.remove('text-error');
+        btn.classList.add('text-on-surface');
+      };
+      
+      mediaRecorder.start();
+      isRecording = true;
+      badge.classList.remove('hidden');
+      btn.classList.remove('text-on-surface');
+      btn.classList.add('text-error');
+
+      // Stop recording automatically if user stops sharing the screen
+      stream.getVideoTracks()[0].onended = () => {
+         if(isRecording) {
+            mediaRecorder.stop();
+         }
+      }
+
+    } catch (err) {
+      console.error("Error starting recording:", err);
+    }
+  } else {
+    mediaRecorder.stop();
+  }
+}
