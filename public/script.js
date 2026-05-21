@@ -29,14 +29,14 @@ const constraints = {
 
 navigator.mediaDevices.getUserMedia(constraints).then(stream => {
   myVideoStream = stream;
-  addVideoStream(myVideo, stream);
+  addVideoStream(myVideo, stream, "You");
 
   // When another peer calls us, answer it and stream our video to them
   myPeer.on('call', call => {
     call.answer(stream);
     const video = document.createElement('video');
     call.on('stream', userVideoStream => {
-      addVideoStream(video, userVideoStream);
+      addVideoStream(video, userVideoStream, call.peer);
     });
     
     // Store peer so we can manage tracks
@@ -62,9 +62,15 @@ navigator.mediaDevices.getUserMedia(constraints).then(stream => {
   socket.on("createMessage", message => {
     let ul = document.querySelector('.messages');
     let li = document.createElement('li');
-    li.innerHTML = `<b>User</b><br/>${message}`;
+    li.innerHTML = `
+        <div class="space-y-1">
+            <span class="font-semibold text-xs text-primary">User</span>
+            <div class="bg-surface-container-high rounded-xl p-3 font-normal text-sm border border-white/5">
+                ${message}
+            </div>
+        </div>`;
     ul.append(li);
-    scrollToBottom()
+    scrollToBottom();
   })
 }).catch(err => {
     console.error('Failed to get local stream', err);
@@ -82,25 +88,45 @@ function connectToNewUser(userId, stream) {
   const call = myPeer.call(userId, stream);
   const video = document.createElement('video');
   call.on('stream', userVideoStream => {
-    addVideoStream(video, userVideoStream);
+    addVideoStream(video, userVideoStream, userId);
   });
   call.on('close', () => {
-    video.remove();
+    // remove the wrapper container instead of just the video
+    if(video.parentElement && video.parentElement.classList.contains('video-container')) {
+        video.parentElement.remove();
+    } else {
+        video.remove();
+    }
   });
 
   peers[userId] = call;
 }
 
-function addVideoStream(video, stream) {
+function addVideoStream(video, stream, label="User") {
   video.srcObject = stream;
   video.addEventListener('loadedmetadata', () => {
     video.play();
   });
-  videoGrid.append(video);
+  
+  // Create the container matching the design
+  const container = document.createElement('div');
+  container.className = 'video-container shadow-2xl relative group';
+  
+  // Add the label overlay
+  const labelDiv = document.createElement('div');
+  labelDiv.className = 'absolute bottom-4 left-4 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface/60 backdrop-blur-md border border-white/10 z-10';
+  labelDiv.innerHTML = `
+      <span class="material-symbols-outlined text-[18px] text-primary" style="font-variation-settings: 'FILL' 1;">mic</span>
+      <span class="font-medium text-[14px]">${label}</span>
+  `;
+  
+  container.append(video);
+  container.append(labelDiv);
+  videoGrid.append(container);
 }
 
 const scrollToBottom = () => {
-  var d = document.querySelector('.main__chat_window');
+  var d = document.querySelector('.messages').parentElement;
   d.scrollTop = d.scrollHeight;
 }
 
@@ -130,34 +156,38 @@ const playStop = () => {
 
 const setMuteButton = () => {
   const html = `
-    <i class="fas fa-microphone"></i>
-    <span>Mute</span>
+    <span class="material-symbols-outlined text-on-surface transition-colors" style="font-variation-settings: 'FILL' 1;">mic</span>
   `;
-  document.querySelector('.main__mute_button').innerHTML = html;
+  const btn = document.querySelector('.main__mute_button');
+  btn.innerHTML = html;
+  btn.classList.remove('bg-error/20');
 }
 
 const setUnmuteButton = () => {
   const html = `
-    <i class="unmute fas fa-microphone-slash"></i>
-    <span>Unmute</span>
+    <span class="material-symbols-outlined text-error transition-colors" style="font-variation-settings: 'FILL' 1;">mic_off</span>
   `;
-  document.querySelector('.main__mute_button').innerHTML = html;
+  const btn = document.querySelector('.main__mute_button');
+  btn.innerHTML = html;
+  btn.classList.add('bg-error/20');
 }
 
 const setStopVideo = () => {
   const html = `
-    <i class="fas fa-video"></i>
-    <span>Stop Video</span>
+    <span class="material-symbols-outlined text-on-surface transition-colors" style="font-variation-settings: 'FILL' 1;">videocam</span>
   `;
-  document.querySelector('.main__video_button').innerHTML = html;
+  const btn = document.querySelector('.main__video_button');
+  btn.innerHTML = html;
+  btn.classList.remove('bg-error/20');
 }
 
 const setPlayVideo = () => {
   const html = `
-  <i class="stop fas fa-video-slash"></i>
-    <span>Play Video</span>
+  <span class="material-symbols-outlined text-error transition-colors" style="font-variation-settings: 'FILL' 1;">videocam_off</span>
   `;
-  document.querySelector('.main__video_button').innerHTML = html;
+  const btn = document.querySelector('.main__video_button');
+  btn.innerHTML = html;
+  btn.classList.add('bg-error/20');
 }
 
 let screenStream;
@@ -180,6 +210,8 @@ const shareScreen = async () => {
       videoTrack.onended = () => {
         stopScreenShare();
       };
+      
+      document.querySelector('.main__screen_button').classList.add('bg-primary/20', 'border', 'border-primary');
     } else {
       stopScreenShare();
     }
@@ -202,6 +234,7 @@ const stopScreenShare = () => {
     screenStream.getTracks().forEach(track => track.stop());
     screenStream = null;
   }
+  document.querySelector('.main__screen_button').classList.remove('bg-primary/20', 'border', 'border-primary');
 }
 
 // Leave Meeting
